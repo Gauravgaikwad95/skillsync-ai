@@ -1,0 +1,11 @@
+{
+  "watch": ["src"],
+  "ext": "js,json",
+  "ignore": ["src/__tests__/**", "logs/**", "*.test.js"],
+  "exec": "node src/server.js",
+  "delay": "500",
+  "env": {
+    "NODE_ENV": "development"
+  },
+  "colours": true
+}

@@ -1,0 +1,114 @@
+##############################################################
+# SkillSync AI — Development Docker Compose Override
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# This override:
+#   • Mounts source code for hot reload
+#   • Exposes debug ports
+#   • Uses dev environment variables
+#   • Disables production optimisations
+##############################################################
+
+version: '3.9'
+
+services:
+  # ── Backend with hot reload ───────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: base          # Use base stage (not production) for dev
+    command: npx nodemon src/server.js
+    environment:
+      NODE_ENV: development
+      PORT: 5000
+      # Override with local dev values — copy from backend/.env
+      MONGODB_URI: mongodb://admin:secretpassword@mongodb:27017/skillsync?authSource=admin
+      REDIS_URL: redis://:redispassword@redis:6379
+      JWT_ACCESS_SECRET: dev_access_secret_change_in_production
+      JWT_REFRESH_SECRET: dev_refresh_secret_change_in_production
+      JWT_ACCESS_EXPIRES: 15m
+      JWT_REFRESH_EXPIRES: 7d
+      CLIENT_URL: http://localhost:5173
+    volumes:
+      # Mount source for hot reload
+      - ./backend/src:/app/src:ro
+      - ./backend/package.json:/app/package.json:ro
+      # Persist node_modules in a named volume (don't overwrite container's)
+      - backend_node_modules:/app/node_modules
+      - backend_logs:/app/logs
+    ports:
+      - "5000:5000"
+      - "9229:9229"     # Node.js debugger port
+    restart: unless-stopped
+
+  # ── Frontend with Vite dev server ─────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev    # Use dev Dockerfile
+    environment:
+      VITE_API_URL: http://localhost:5000/api
+      VITE_WS_URL: http://localhost:5000
+    volumes:
+      - ./frontend/src:/app/src:ro
+      - ./frontend/public:/app/public:ro
+      - ./frontend/index.html:/app/index.html:ro
+      - ./frontend/vite.config.ts:/app/vite.config.ts:ro
+      - ./frontend/tailwind.config.js:/app/tailwind.config.js:ro
+      - frontend_node_modules:/app/node_modules
+    ports:
+      - "5173:5173"
+    restart: unless-stopped
+    command: npm run dev -- --host 0.0.0.0
+
+  # ── MongoDB with auth disabled for easier dev ─────────────────────────────
+  mongodb:
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: secretpassword
+    ports:
+      - "27017:27017"
+
+  # ── Redis with no password for dev ───────────────────────────────────────
+  redis:
+    ports:
+      - "6379:6379"
+
+  # ── Mongo Express — DB GUI for development ────────────────────────────────
+  mongo-express:
+    image: mongo-express:latest
+    container_name: skillsync-mongo-express
+    restart: unless-stopped
+    environment:
+      ME_CONFIG_MONGODB_ADMINUSERNAME: admin
+      ME_CONFIG_MONGODB_ADMINPASSWORD: secretpassword
+      ME_CONFIG_MONGODB_URL: mongodb://admin:secretpassword@mongodb:27017/
+      ME_CONFIG_BASICAUTH: "false"
+    ports:
+      - "8081:8081"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - skillsync-network
+
+  # ── Redis Commander — Redis GUI for development ───────────────────────────
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: skillsync-redis-commander
+    restart: unless-stopped
+    environment:
+      REDIS_HOSTS: "local:redis:6379:0:redispassword"
+    ports:
+      - "8082:8081"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - skillsync-network
+
+volumes:
+  backend_node_modules:
+  frontend_node_modules:
+  backend_logs:

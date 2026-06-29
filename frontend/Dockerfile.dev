@@ -1,0 +1,17 @@
+FROM node:20-alpine
+WORKDIR /app
+
+# Install deps first (cached layer)
+COPY package*.json ./
+RUN npm ci
+
+# Copy config files
+COPY vite.config.ts tsconfig*.json tailwind.config.js postcss.config.js ./
+COPY index.html ./
+
+# Source is mounted as a volume in dev — don't copy here
+# COPY src ./src   ← skipped: volume mount handles this
+
+EXPOSE 5173
+
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
